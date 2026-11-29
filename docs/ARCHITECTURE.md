@@ -199,6 +199,7 @@ Installed copy: `%LOCALAPPDATA%\Programs\Emdedown\Emdedown.exe`.
 | `autosave` | false |
 | `lineNumbers`, `lineWrap`, `syncScroll`, `restoreSession` | true |
 | `recent` | [] (up to 20 paths) |
+| `recentFolders` | [] (up to 10 explicitly opened folders, newest first; the host trusts them at startup like `folder`) |
 | `session` | null, or `{tabs:[{path,mode} \| {untitled,mode,title}], active}` |
 | `folder` | null (explicitly opened folder only) |
 | `welcomeDone` | false |
@@ -322,8 +323,13 @@ path) reject network paths outside the trusted roots with "Network paths are blo
 - **Split divider**: `applySplit`/`setSplit`, 10–90 %, snaps to 50 % within 1.5 %; right-click → menu (Reset to the middle, then
   presets); double-click → 50 % (detected as the second mousedown, because `body.resizing *` has `pointer-events: none` during a drag).
   In Split mode the editor text has no max-width (Edit mode keeps 900 px).
-- **Files sidebar**: the folder is the one opened explicitly, or else the active file's folder. That automatic choice is skipped for
-  "broad" folders (`isBroadDir`, see §9) and is not persisted. Tree with expand state, fuzzy filter box, auto-expands to the active
+- **Sidebar divider**: `setSidebarWidth`, 180–520 px; double-click resets to 270 px, right-click → Reset width + presets.
+- **Files sidebar**: the folder is the one opened explicitly, or else the active file's folder (`autoFolderFor`: while no folder was
+  opened explicitly it follows the active file to another folder). That automatic choice is skipped for
+  "broad" folders (`isBroadDir`, see §9) and is not persisted. Navigation: the ↑ button (`parentDir`), the folder-name menu
+  (`folderMenu`: parent folders, recent folders, Open folder, Show in Explorer, Close folder, Clear recent folders), and
+  double-click or right-click → "Open this folder" on a subfolder. Each counts as an explicit open and is added to `recentFolders`.
+  With no folder, the panel shows Open folder… and the recent folders. Tree with expand state, fuzzy filter box, auto-expands to the active
   file, refreshes on `folderChanged`. **Close folder** (× in the panel head, command `closeFolder`) clears the folder state, calls
   `unwatchFolder` and blocks the automatic choice until a folder is opened explicitly. A `folderGen` token makes a late listing
   for a closed or replaced folder be ignored.
@@ -331,8 +337,9 @@ path) reject network paths outside the trusted roots with "Network paths are blo
 - **Outline**: headings with scroll-spy (in Edit mode refreshed on an idle timer while the panel is visible); reading progress bar.
 - **Status bar**: path (click → Explorer; flashes "● updated" on live reload), Ln/Col in the editor, words · reading time (230 wpm),
   the file's encoding · `CRLF`/`LF`, text size %.
-- **Find in page** (Ctrl+F in the preview): TreeWalker + `<mark>` wrapping (max 5,000), Enter / Shift+Enter. In the editor Ctrl+F is
-  CodeMirror's search.
+- **Find in page** (Ctrl+F in the preview): TreeWalker + `<mark>` wrapping (max 5,000), Enter / Shift+Enter. Ctrl+F goes through
+  `findCommand`: Read → this find bar; Edit → CodeMirror's search panel wherever focus is; Split → the pane last clicked, scrolled
+  or typed in (`scrollDriver`). The CodeMirror panel shows `3 of 12` from the `searchCount` view plugin in editor.js (counts up to 5,000).
 - **Links**: `#anchor` scrolls; http/mailto → browser; relative Markdown files (any `MD_EXT`) → open in a tab (+ anchor); wiki links
   resolve by file name within the folder tree, else `<dir>/<target>.md`; `.svg` → in-app lightbox; other files → host `openExternal`
   (safe list or reveal). Network-path links show "Network links are blocked".
@@ -354,7 +361,7 @@ path) reject network paths outside the trusted roots with "Network paths are blo
   `saveTabNow`, never `saveTab`, or it waits on itself. The tab's `enc` is updated from the host's reply.
 - **Settling unsaved work** (`settleDirtyTabs`): one Save all / Don't save / Cancel prompt used by Quit, Install (before relaunching
   the installed copy) and Uninstall; it loops until nothing unsaved is left. Closing a single tab loops the same way.
-- **External changes**: a clean tab reloads silently (keeping scroll); a dirty tab gets a banner "Reload from disk / Keep my version";
+- **External changes**: a clean tab reloads (keeping scroll) with a toast (`noteExternalUpdate`, at most once a minute per tab); a dirty tab gets a banner "Reload from disk / Keep my version";
   a deleted file gets a banner and autosave pauses for it (a manual save recreates it). **Save conflicts**: saves send the tab's last
   known `mtime`; on `CONFLICT` a manual save asks Overwrite / Reload from disk / Cancel, autosave shows a banner and pauses.
   Reload from disk asks before discarding text typed while the file was being read.

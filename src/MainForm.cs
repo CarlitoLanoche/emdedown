@@ -129,7 +129,7 @@ namespace Emdedown
             if (!dir) TrustPath(p, false);
         }
 
-        /// <summary>Recent files, the open folder and the restored session were all opened by the user in an earlier run.</summary>
+        /// <summary>Recent files, recent folders, the open folder and the restored session were all opened by the user in an earlier run.</summary>
         void TrustFromSettings()
         {
             try
@@ -141,6 +141,8 @@ namespace Emdedown
                 if (d.TryGetValue("recent", out v) && v is IEnumerable && !(v is string))
                     foreach (var p in (IEnumerable)v) { var s = p as string; if (s != null) TrustPath(s, false); }
                 if (d.TryGetValue("folder", out v) && v is string) TrustPath((string)v, true);
+                if (d.TryGetValue("recentFolders", out v) && v is IEnumerable && !(v is string))
+                    foreach (var p in (IEnumerable)v) { var s = p as string; if (s != null) TrustPath(s, true); }
                 var session = d.TryGetValue("session", out v) ? v as Dictionary<string, object> : null;
                 if (session != null && session.TryGetValue("tabs", out v) && v is IEnumerable)
                     foreach (var t in (IEnumerable)v)

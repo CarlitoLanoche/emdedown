@@ -1,8 +1,8 @@
 // CodeMirror 6 markdown editor (loaded lazily the first time Edit/Split mode is used).
 import { EditorState, EditorSelection, Compartment, StateEffect, StateField, MapMode } from '@codemirror/state';
-import { EditorView, keymap, lineNumbers, highlightActiveLine, highlightActiveLineGutter, drawSelection, dropCursor, rectangularSelection, crosshairCursor, highlightSpecialChars } from '@codemirror/view';
+import { EditorView, ViewPlugin, keymap, lineNumbers, highlightActiveLine, highlightActiveLineGutter, drawSelection, dropCursor, rectangularSelection, crosshairCursor, highlightSpecialChars } from '@codemirror/view';
 import { defaultKeymap, history, historyKeymap, indentWithTab, undo, redo, undoDepth, redoDepth } from '@codemirror/commands';
-import { searchKeymap, highlightSelectionMatches, search } from '@codemirror/search';
+import { searchKeymap, highlightSelectionMatches, search, openSearchPanel, getSearchQuery, searchPanelOpen } from '@codemirror/search';
 import { markdown, markdownLanguage } from '@codemirror/lang-markdown';
 import { syntaxHighlighting, HighlightStyle, bracketMatching, indentOnInput } from '@codemirror/language';
 import { tags as t } from '@lezer/highlight';
@@ -157,6 +157,41 @@ function pendingInsertSpec(state, id, text) {
   };
 }
 
+// "3 of 12" next to the search field (CodeMirror's panel has no count). Counts up to MAX_COUNT matches.
+const MAX_COUNT = 5000;
+const searchCount = ViewPlugin.fromClass(class {
+  constructor(view) { this.key = ''; this.update({ view, docChanged: true }); }
+  update(u) {
+    const view = u.view;
+    if (!searchPanelOpen(view.state)) { this.key = ''; return; }
+    const panel = view.dom.querySelector('.cm-search');
+    // The panel may be mounted after this plugin's update: count again once it is in the DOM.
+    if (!panel) { this.key = ''; if (!u.retry) setTimeout(() => { if (view.dom.isConnected) this.update({ view, docChanged: true, retry: true }); }, 0); return; }
+    const q = getSearchQuery(view.state);
+    const sel = view.state.selection.main;
+    const key = [q.search, q.caseSensitive, q.regexp, q.wholeWord, sel.from, sel.to].join('|');
+    let label = panel.querySelector('.cm-search-count');
+    if (!u.docChanged && key === this.key && label) return;
+    this.key = key;
+    if (!label) {
+      label = document.createElement('span');
+      label.className = 'cm-search-count';
+      const field = panel.querySelector('input[name=search]');
+      if (field) field.after(label); else panel.prepend(label);
+    }
+    if (!q.search || !q.valid) { label.textContent = q.search ? 'Invalid pattern' : ''; return; }
+    let n = 0, cur = 0;
+    const it = q.getCursor(view.state);
+    for (let r = it.next(); !r.done; r = it.next()) {
+      n++;
+      if (!cur && r.value.from === sel.from && r.value.to === sel.to) cur = n;
+      if (n >= MAX_COUNT) break;
+    }
+    const total = n >= MAX_COUNT ? MAX_COUNT.toLocaleString() + '+' : n.toLocaleString();
+    label.textContent = !n ? 'No results' : cur ? `${cur} of ${total}` : `${total} found`;
+  }
+});
+
 /**
  * Create an editor.
  * opts: { parent, doc, onChange(text), onScroll(topLine), onPasteImage(file, pendingId), lineWrap }
@@ -180,6 +215,7 @@ export function createEditor(opts) {
         highlightActiveLine(),
         highlightSelectionMatches(),
         search({ top: true }),
+        searchCount,
         markdown({ base: markdownLanguage }),
         syntaxHighlighting(mdHighlight),
         wrapComp.of(opts.lineWrap === false ? [] : EditorView.lineWrapping),
@@ -243,6 +279,8 @@ export function createEditor(opts) {
       if (keepScroll) view.scrollDOM.scrollTop = top;
     },
     focus: () => view.focus(),
+    /** Open the editor's find panel (the selected text becomes the query). */
+    openSearch() { view.focus(); openSearchPanel(view); },
     makeState,
     getState: () => view.state,
     setState: (st) => view.setState(st),

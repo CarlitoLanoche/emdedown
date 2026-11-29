@@ -5,6 +5,24 @@ All notable changes to Emdedown are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.0.1] — 2026-11-29
+
+### Added
+
+- Files sidebar: an **Up** button and a folder menu (click the folder name) to go to any parent folder, switch to a recent
+  folder, show the folder in Explorer or close it. Right-click or double-click a subfolder to open it. With no folder open, the
+  panel lists recent folders.
+- Editor search (Ctrl+F in Split/Edit) shows how many matches there are, e.g. `3 of 12`.
+- Sidebar divider: double-click to reset its width; right-click for preset widths.
+- A short notice when a file is reloaded because another program changed it (at most once a minute per tab).
+
+### Fixed
+
+- Ctrl+F in Edit mode sometimes opened the reading-view search instead of the editor's (when focus was on the toolbar or
+  sidebar). Edit mode now always uses the editor search; Split uses the pane you last clicked, scrolled or typed in.
+- Without an explicitly opened folder, the Files sidebar now follows the active document to its folder instead of staying on
+  the first folder it showed.
+
 ## [1.0.0] — 2026-11-15
 
 First public release.
@@ -79,4 +97,5 @@ First public release.
 - A second launch hands its files to the window that is already open.
 - Low resource use: GPU rendering off by default (can be turned on in Settings), reduced memory while minimized.
 
+[1.0.1]: ../../releases/tag/v1.0.1
 [1.0.0]: ../../releases/tag/v1.0.0

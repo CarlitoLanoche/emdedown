@@ -28,10 +28,10 @@ const DEFAULTS = {
   theme: 'github', appearance: 'system', font: 'sans', fontSize: 16, width: 'medium', lineHeight: 1.65,
   sidebar: true, sidebarPanel: 'outline', sidebarWidth: 270, splitRatio: 0.5,
   defaultMode: 'preview', autosave: false, lineNumbers: true, lineWrap: true, syncScroll: true,
-  restoreSession: true, recent: [], session: null, folder: null, welcomeDone: false,
+  restoreSession: true, recent: [], recentFolders: [], session: null, folder: null, welcomeDone: false,
 };
 let S = { ...DEFAULTS };
-let env = { installed: false, runningInstalled: false, version: '1.0.0', themes: [], themesDir: '' };
+let env = { installed: false, runningInstalled: false, version: '1.0.1', themes: [], themesDir: '' };
 const tabs = [];
 let active = null;
 let editor = null; // lazy CodeMirror wrapper
@@ -259,7 +259,7 @@ function activate(t) {
   highlightTreeActive();
   document.title = (isDirty(t) ? '● ' : '') + t.title + ' — Emdedown';
   call('setTitle', { title: document.title }).catch(() => {});
-  if (t.path && S.folder == null && !folderClosed && !isBroadDir(dirname(t.path))) loadFolder(dirname(t.path));
+  autoFolderFor(t);
   closeFind();
   showBanner(t.banner || null, t);
 }
@@ -651,6 +651,7 @@ on('fileChanged', (m) => {
       syncEditorText(t);
       flashLive();
     } else { t.rendered = false; syncEditorText(t); }
+    noteExternalUpdate(t);
   } else {
     // Unsaved edits: keep t.mtime at the version the user started from until they decide, so a plain
     // save still hits the host's CONFLICT check instead of silently overwriting the other program's change.
@@ -716,6 +717,16 @@ async function openPaths(paths, edit) {
 }
 
 let flashTimer;
+// A tab with no unsaved changes reloads by itself when another program changes its file. Say so (a toast, at most
+// once per tab a minute, so live-previewing a file another editor keeps saving doesn't flood the screen);
+// the status bar still flashes "● updated" every time.
+const lastUpdateNote = new Map(); // tab id -> time of the last toast
+function noteExternalUpdate(t) {
+  const now = Date.now();
+  if (now - (lastUpdateNote.get(t.id) || 0) < 60000) return;
+  lastUpdateNote.set(t.id, now);
+  toast(t === active ? 'Reloaded: this file was changed by another program' : `Reloaded “${t.title}”: changed by another program`);
+}
 function flashLive() {
   const s = stPath;
   s.classList.add('live');
@@ -1128,11 +1139,63 @@ async function loadFolder(dir, explicit = false) {
   if (!dir) return;
   if (explicit) folderClosed = false;
   else if (folderClosed) return;
+  if (!S.folder || S.folder.toLowerCase() !== dir.toLowerCase()) { folderGen++; folderTree = null; folderFiles = []; expanded.clear(); renderTree(); }
   S.folder = dir;
-  if (explicit) { explicitFolder = dir; saveSettings(); }
+  if (explicit) { explicitFolder = dir; addRecentFolder(dir); saveSettings(); }
+  $('#folder-name').textContent = folderLabel(dir);
   $('#btn-close-folder').hidden = false;
+  $('#btn-folder-up').hidden = !parentDir(dir);
   $('#btn-refresh').hidden = false;
   await refreshFolder();
+}
+/**
+ * Without an explicitly opened folder, the Files sidebar shows the active file's folder, and follows the active file
+ * to another folder (it used to stick to the first one). Skipped after Close folder and for broad folders.
+ */
+function autoFolderFor(t) {
+  if (!t || !t.path || folderClosed || explicitFolder) return;
+  const dir = dirname(t.path);
+  if (isBroadDir(dir)) return;
+  if (S.folder && isUnder(t.path, S.folder)) return;
+  loadFolder(dir);
+}
+const isUnder = (path, dir) => path.toLowerCase().startsWith(dir.replace(/[\\/]+$/, '').toLowerCase() + '\\');
+/** The folder above `dir`, or null at a drive root or a network share root. */
+function parentDir(dir) {
+  const d = dir.replace(/[\\/]+$/, '');
+  if (/^[a-z]:$/i.test(d)) return null;
+  if (d.startsWith('\\\\') && d.slice(2).split('\\').filter(Boolean).length <= 2) return null;
+  const up = dirname(d);
+  if (!up || up === d) return null;
+  return /^[a-z]:$/i.test(up) ? up + '\\' : up;
+}
+function addRecentFolder(dir) {
+  S.recentFolders = [dir, ...(S.recentFolders || []).filter((p) => p.toLowerCase() !== dir.toLowerCase())].slice(0, 10);
+}
+const folderLabel = (dir) => basename(dir.replace(/[\\/]+$/, '')) || dir;
+/** Folder name menu: go up to any parent, switch to a recent folder, open or close. */
+function folderMenu(x, y) {
+  const items = [];
+  if (S.folder) {
+    let d = parentDir(S.folder);
+    const ups = [];
+    while (d && ups.length < 8) { ups.push(d); d = parentDir(d); }
+    ups.forEach((u, i) => items.push({ label: (i ? '↑ ' : '↑ Up to ') + folderLabel(u), run: () => loadFolder(u, true) }));
+    if (ups.length) items.push('sep');
+  }
+  const rec = (S.recentFolders || []).filter((p) => !S.folder || p.toLowerCase() !== S.folder.toLowerCase()).slice(0, 8);
+  rec.forEach((r) => items.push({ label: folderLabel(r), key: shortDir(r), run: () => loadFolder(r, true) }));
+  if (rec.length) items.push('sep');
+  items.push({ label: 'Open folder…', key: 'Ctrl+Shift+O', run: () => cmd('openFolder') });
+  if (S.folder) items.push({ label: 'Show in Explorer', run: () => call('reveal', { path: S.folder }).catch(() => {}) });
+  if (S.folder) items.push({ label: 'Close folder', run: () => closeFolder() });
+  if (rec.length) items.push({ label: 'Clear recent folders', run: () => { S.recentFolders = []; saveSettings(); renderTree(); } });
+  showMenu(x, y, items);
+}
+/** The parent path, shortened to "…\Grandparent\Parent": enough to tell same-named folders apart. */
+function shortDir(dir) {
+  const parts = dir.replace(/[\\/]+$/, '').split(/[\\/]+/);
+  return parts.length > 3 ? '…\\' + parts.slice(-3, -1).join('\\') : parts.slice(0, -1).join('\\');
 }
 // Set when the user closes the folder: stops the sidebar from re-opening the active file's folder by itself.
 let folderClosed = false;
@@ -1145,6 +1208,7 @@ function closeFolder() {
   const name = $('#folder-name');
   name.textContent = 'No folder'; name.title = '';
   $('#btn-close-folder').hidden = true;
+  $('#btn-folder-up').hidden = true;
   $('#btn-refresh').hidden = true;
   $('#file-filter').value = '';
   $('#search-results').textContent = '';
@@ -1188,7 +1252,17 @@ function renderTree() {
   const box = $('#file-tree');
   box.textContent = '';
   if (!folderTree) {
-    return; // the panel head says "No folder" and has the Open folder button
+    // The panel head says "No folder" and has the Open folder button; offer the recent folders below it.
+    if (S.folder) return; // still loading
+    const rec = (S.recentFolders || []).slice(0, 8);
+    box.append(el('div', { class: 'empty-folder' }, el('p', { class: 'muted small', style: 'margin:0' }, 'No folder open.'),
+      el('button', { class: 'btn', onclick: () => cmd('openFolder') }, 'Open folder…')));
+    if (rec.length) {
+      box.append(el('p', { class: 'muted small pad' }, 'Recent folders'));
+      for (const r of rec) box.append(el('div', { class: 'tree-row dir recent', title: r, onclick: () => loadFolder(r, true) },
+        el('span', { class: 'name' }, folderLabel(r)), el('span', { class: 'muted small path' }, shortDir(r))));
+    }
+    return;
   }
   const filter = $('#file-filter').value.trim().toLowerCase();
   if (filter) {
@@ -1202,7 +1276,11 @@ function renderTree() {
     for (const c of node.children || []) {
       if (c.dir) {
         const open = expanded.has(c.path);
-        box.append(el('div', { class: 'tree-row dir' + (open ? ' open' : ''), style: `padding-left:${8 + depth * 14}px`, onclick: () => { if (open) expanded.delete(c.path); else expanded.add(c.path); renderTree(); } },
+        box.append(el('div', { class: 'tree-row dir' + (open ? ' open' : ''), title: c.path, style: `padding-left:${8 + depth * 14}px`, onclick: () => { if (open) expanded.delete(c.path); else expanded.add(c.path); renderTree(); },
+          ondblclick: () => loadFolder(c.path, true),
+          oncontextmenu: (e) => { e.preventDefault(); showMenu(e.clientX + 2, e.clientY, [
+            { label: 'Open this folder', key: 'Double-click', run: () => loadFolder(c.path, true) },
+            { label: 'Show in Explorer', run: () => call('reveal', { path: c.path }).catch(() => {}) }]); } },
           el('span', { class: 'chev' }, '›'), el('span', { class: 'name' }, c.name)));
         if (open) build(c, depth + 1);
       } else box.append(treeFile(c, depth));
@@ -1238,6 +1316,8 @@ $('#file-filter').addEventListener('input', debounce(renderTree, 80));
 $('#btn-open-folder').addEventListener('click', () => cmd('openFolder'));
 $('#btn-refresh').addEventListener('click', () => refreshFolder());
 $('#btn-close-folder').addEventListener('click', () => closeFolder());
+$('#btn-folder-up').addEventListener('click', () => { const up = S.folder && parentDir(S.folder); if (up) loadFolder(up, true); });
+$('#folder-name').addEventListener('click', (e) => { const r = e.currentTarget.getBoundingClientRect(); folderMenu(r.left, r.bottom + 2); });
 
 // ---------------- folder search ----------------
 let searchSeq = 0;
@@ -1302,7 +1382,13 @@ function setSidebarPanel(p) {
 }
 $$('#side-tabs button').forEach((b) => b.addEventListener('click', () => setSidebarPanel(b.dataset.panel)));
 $('#btn-sidebar').addEventListener('click', () => setSidebar(!S.sidebar));
-dragResize($('#sidebar-resizer'), (x) => { const w = Math.max(180, Math.min(520, x)); S.sidebarWidth = w; document.documentElement.style.setProperty('--sidebar-w', w + 'px'); }, saveSettings);
+function setSidebarWidth(x, save) {
+  const w = Math.max(180, Math.min(520, Math.round(x)));
+  S.sidebarWidth = w;
+  document.documentElement.style.setProperty('--sidebar-w', w + 'px');
+  if (save) saveSettings();
+}
+dragResize($('#sidebar-resizer'), (x) => setSidebarWidth(x), saveSettings);
 // Editor share of the split view: 10–90% (each pane stays usable; Edit mode gives the editor the full width).
 // Snaps to the middle when dragged close to it.
 function applySplit(r) {
@@ -1340,6 +1426,20 @@ function openFind(q, keep) {
   input.focus(); input.select();
   doFind();
   return true;
+}
+/**
+ * Ctrl+F: Read mode searches the preview; Edit mode always uses the editor's search (even when focus is on the
+ * toolbar or sidebar); Split uses the pane the user last clicked, scrolled or typed in.
+ */
+function findCommand() {
+  if (!active) return;
+  const mode = active.mode;
+  const editorSide = mode === 'edit' || (mode === 'split' && (editorPane.contains(document.activeElement) ||
+    (!previewPane.contains(document.activeElement) && document.activeElement !== findInput && scrollDriver === 'editor')));
+  if (!editorSide) { openFind(); return; }
+  closeFind();
+  const t = active;
+  ensureEditor().then(() => { if (editor && active === t && editor.currentTab === t) editor.openSearch(); });
 }
 function closeFind() {
   findbarEl.hidden = true;
@@ -1897,7 +1997,7 @@ command('prevTab', 'Previous tab', 'Ctrl+Shift+Tab', () => { if (tabs.length > 1
 command('quickOpen', 'Go to file…', 'Ctrl+P', () => openPalette('files'));
 command('palette', 'Show all commands', 'Ctrl+Shift+P', () => openPalette('commands'), { hidden: true });
 command('gotoHeading', 'Go to heading…', 'Ctrl+R', () => { ensureFresh(); openPalette('headings'); }, { when: () => !!active });
-command('find', 'Find in document', 'Ctrl+F', () => openFind(), { when: () => !!active });
+command('find', 'Find in document', 'Ctrl+F', () => findCommand(), { when: () => !!active });
 command('searchFolder', 'Search in folder', 'Ctrl+Shift+F', () => { setSidebar(true); setSidebarPanel('search'); const i = $('#search-input'); i.focus(); i.select(); });
 command('toggleSidebar', 'Show / hide sidebar', 'Ctrl+\\', () => setSidebar(!S.sidebar));
 command('showFiles', 'Show files', 'Ctrl+Shift+E', () => { setSidebar(true); setSidebarPanel('files'); });
@@ -2040,11 +2140,7 @@ window.addEventListener('keydown', (e) => {
     if (app.classList.contains('focus')) { toggleFocus(); return; }
   }
   if (!modalEl.hidden && k !== 'ctrl+,') return;
-  if (k === 'ctrl+f') {
-    const inEditor = editorPane.contains(document.activeElement) && !app.classList.contains('mode-preview');
-    if (!inEditor) { e.preventDefault(); openFind(); }
-    return;
-  }
+  if (k === 'ctrl+f') { e.preventDefault(); e.stopPropagation(); findCommand(); return; }
   if (k === 'alt+arrowleft') { e.preventDefault(); goBack(); return; }
   const id = KEYMAP[k];
   if (id) { e.preventDefault(); e.stopPropagation(); cmd(id); }
@@ -2180,6 +2276,17 @@ splitResizer.addEventListener('contextmenu', (e) => {
 // Detected on the second press: a drag starts on mousedown and disables pointer events everywhere until the
 // button is released, so the divider itself never receives click or dblclick events.
 splitResizer.addEventListener('mousedown', (e) => { if (e.button === 0 && e.detail === 2) setSplit(0.5); });
+
+// Sidebar divider: same idea (double-click or right-click → reset to the default width).
+const sidebarResizer = $('#sidebar-resizer');
+sidebarResizer.title = 'Drag to resize · double-click to reset';
+sidebarResizer.addEventListener('contextmenu', (e) => {
+  e.preventDefault();
+  const preset = (w, label) => ({ label, checked: S.sidebarWidth === w, run: () => setSidebarWidth(w, true) });
+  showMenu(e.clientX + 2, e.clientY, [{ label: 'Reset width', key: 'Double-click', run: () => setSidebarWidth(DEFAULTS.sidebarWidth, true) }, 'sep',
+    preset(200, 'Narrow'), preset(360, 'Wide'), preset(460, 'Extra wide')]);
+});
+sidebarResizer.addEventListener('mousedown', (e) => { if (e.button === 0 && e.detail === 2) setSidebarWidth(DEFAULTS.sidebarWidth, true); });
 
 // Tab strip scroll bar: a thin bar under the tabs, shown only when they don't all fit. Drag it, or use the wheel.
 const tabsBox = $('#tabs');
