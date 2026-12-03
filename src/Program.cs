@@ -13,15 +13,15 @@ using System.Windows.Forms;
 [assembly: AssemblyDescription("Fast, beautiful Markdown reader and editor")]
 [assembly: AssemblyCompany("Emdedown")]
 [assembly: AssemblyCopyright("Copyright (c) 2026 Emdedown contributors")]
-[assembly: AssemblyVersion("1.0.1.0")]
-[assembly: AssemblyFileVersion("1.0.1.0")]
-[assembly: AssemblyInformationalVersion("1.0.1")]
+[assembly: AssemblyVersion("1.0.2.0")]
+[assembly: AssemblyFileVersion("1.0.2.0")]
+[assembly: AssemblyInformationalVersion("1.0.2")]
 
 namespace Emdedown
 {
     static class Program
     {
-        public const string Version = "1.0.1";
+        public const string Version = "1.0.2";
         public static string DataDir;
         public static Mutex InstanceMutex;
         public static string PipeName;

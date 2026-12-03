@@ -27,6 +27,16 @@ md.use(footnote).use(emoji).use(deflist).use(mark).use(sub).use(sup);
 md.use(mathPlugin).use(wikiLinkPlugin);
 md.linkify.set({ fuzzyEmail: false });
 
+// GFM "tagfilter": a raw <style>, <script>, <textarea>... swallows everything after it as plain text until its
+// closing tag, so one unclosed "<style>" in prose made the rest of the document vanish (the sanitizer then drops
+// the element and all it swallowed). Show these tags as text instead, as GitHub does.
+const RAW_TEXT_TAG = /<(\/?)(title|textarea|style|xmp|iframe|noembed|noframes|script|plaintext)(?=[\s/>])/gi;
+const tagFilter = (s) => s.replace(RAW_TEXT_TAG, '&lt;$1$2');
+for (const rule of ['html_inline', 'html_block']) {
+  const prev = md.renderer.rules[rule];
+  md.renderer.rules[rule] = (tokens, idx, opts, env, self) => tagFilter(prev(tokens, idx, opts, env, self));
+}
+
 // Source line numbers on block elements (used for sync-scroll, search jumps, task toggles).
 let lineOffset = 0;
 const LINE_TOKENS = ['paragraph_open', 'heading_open', 'blockquote_open', 'list_item_open', 'table_open', 'tr_open', 'hr', 'dl_open', 'bullet_list_open', 'ordered_list_open', 'html_block'];

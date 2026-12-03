@@ -5,6 +5,16 @@ All notable changes to Emdedown are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.0.2] — 2026-12-03
+
+### Fixed
+
+- Reading view: a raw `<style>`, `<script>`, `<textarea>`, `<title>` or `<iframe>` tag in the text (for example an unquoted
+  "<style>" in a sentence) hid everything after it. These tags are now shown as text, as on GitHub.
+- Editor: it could go blank except for the cursor line when returning to a document after a tab in Read mode was shown or
+  closed, and switching tabs could put a long document on a different line than the one you left. Each tab now returns to
+  the same line.
+
 ## [1.0.1] — 2026-11-29
 
 ### Added
@@ -97,5 +107,6 @@ First public release.
 - A second launch hands its files to the window that is already open.
 - Low resource use: GPU rendering off by default (can be turned on in Settings), reduced memory while minimized.
 
+[1.0.2]: ../../releases/tag/v1.0.2
 [1.0.1]: ../../releases/tag/v1.0.1
 [1.0.0]: ../../releases/tag/v1.0.0

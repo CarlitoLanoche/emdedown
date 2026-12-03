@@ -31,7 +31,7 @@ const DEFAULTS = {
   restoreSession: true, recent: [], recentFolders: [], session: null, folder: null, welcomeDone: false,
 };
 let S = { ...DEFAULTS };
-let env = { installed: false, runningInstalled: false, version: '1.0.1', themes: [], themesDir: '' };
+let env = { installed: false, runningInstalled: false, version: '1.0.2', themes: [], themesDir: '' };
 const tabs = [];
 let active = null;
 let editor = null; // lazy CodeMirror wrapper
@@ -165,7 +165,7 @@ function makeTab({ path = null, text = '', eol = 'CRLF', mtime = null, enc = 'ut
     title: path ? basename(path) : `Untitled-${nextUntitledNumber()}`,
     mode: S.defaultMode,
     article: el('article', { class: 'markdown-body' }),
-    edState: null, edScroll: 0, scroll: 0,
+    edState: null, edScroll: 0, edSnap: null, scroll: 0,
     headings: [], rendered: false, renderedText: null,
   };
   if (!path) tab.mode = 'split';
@@ -242,7 +242,7 @@ function activate(t) {
   if (!t) return;
   if (active && active !== t) {
     active.scroll = previewPane.scrollTop;
-    if (editor && active.edState && editor.currentTab === active) { active.edState = editor.getState(); active.edScroll = editor.scrollTop(); }
+    if (editor && active.edState && editor.currentTab === active) { active.edState = editor.getState(); active.edScroll = editor.scrollTop(); active.edSnap = editor.view.scrollSnapshot(); }
     active.article.hidden = true;
     flushDraft(active);
   }
@@ -756,6 +756,9 @@ function setMode(mode, silent) {
     ensureEditor().then(() => {
       if (active !== t) return;
       if (!editor.currentTab || editor.currentTab !== t) loadEditorState(t);
+      // Same document coming back after the pane was hidden (a Read-mode tab was shown in between): the view
+      // does not notice it is visible again and keeps an empty viewport, so make it measure.
+      else editor.view.requestMeasure();
       updateChrome();
       if (!silent) editor.focus();
       if (mode === 'split' && S.syncScroll) syncPreviewToEditor();
@@ -769,17 +772,23 @@ function setMode(mode, silent) {
 
 function loadEditorState(t, replaceText = false) {
   if (!editor) return;
-  if (!t.edState) t.edState = editor.makeState(t.text);
+  let snap = t.edSnap;
+  t.edSnap = null;
+  if (!t.edState) { t.edState = editor.makeState(t.text); snap = null; }
   else if (replaceText && t.edState.doc.toString() !== t.text) {
     editor.setState(t.edState);
     suppressEditorChange = true;
     editor.setText(t.text);
     suppressEditorChange = false;
     t.edState = editor.getState();
+    snap = null;
   }
   editor.setState(t.edState);
   editor.currentTab = t;
-  requestAnimationFrame(() => editor.setScrollTop(t.edScroll || 0));
+  // Restore by document position, not pixels: a fresh view only estimates the heights of lines it has not
+  // drawn, so an old scrollTop lands on the wrong line (or past what is drawn, leaving the editor blank).
+  if (snap && snap.value.range.to <= t.edState.doc.length) editor.view.dispatch({ effects: snap });
+  else requestAnimationFrame(() => editor.setScrollTop(t.edScroll || 0));
 }
 
 function ensureEditor() {
